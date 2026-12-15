@@ -1239,7 +1239,13 @@
     if(!ui.upcoming || !ui.upcoming.open) return "";
     var u = ui.upcoming;
     var todayIso = new Date().toISOString().slice(0,10);
-    var events = (state.events||[]).filter(function(e){ return e.date >= todayIso; });
+    var limitIso = new Date(Date.now()-60*86400000).toISOString().slice(0,10);
+    // El admin también ve las fechas pasadas (últimos 60 días) que todavía no tienen resultados cargados.
+    var events = (state.events||[]).filter(function(e){
+      if(e.date >= todayIso) return true;
+      if(!writable || e.date < limitIso) return false;
+      return !(STATE.tournaments||[]).some(function(t){ return t.format===e.format && t.date===e.date; });
+    });
     var myName = currentPlayerName();
     var myPlayer = (state.playersFull||[]).find(function(p){ return p.name===myName; });
     var createForm = writable ? (
@@ -1255,8 +1261,11 @@
       var iRegistered = myPlayer && e.registeredIds.indexOf(myPlayer.id)>-1;
       return '<div class="card" style="padding:12px 14px;margin-bottom:10px">'+
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">'+
-          '<div><strong>'+escapeHtml(e.name)+'</strong><div class="tourn-date">'+fmtDate(e.date)+'</div></div>'+
-          (myPlayer? '<button type="button" class="btn btn-sm '+(iRegistered?"btn-danger":"btn-primary")+'" onclick="window.__toggleRegistration(\''+e.id+'\')">'+(iRegistered?"Cancelar registro":"Registrarme")+'</button>' : '')+
+          '<div><strong>'+escapeHtml(e.name)+'</strong><div class="tourn-date">'+fmtDate(e.date)+(e.date<todayIso?' · ya se jugó, sin resultados':'')+'</div></div>'+
+          '<div style="display:flex;gap:8px;flex-wrap:wrap">'+
+            (writable? '<button type="button" class="btn btn-sm" data-action="load-results" data-id="'+escapeHtml(e.id)+'" title="Abre el formulario de nueva fecha con los anotados">Cargar resultados</button>' : '')+
+            (myPlayer? '<button type="button" class="btn btn-sm '+(iRegistered?"btn-danger":"btn-primary")+'" onclick="window.__toggleRegistration(\''+e.id+'\')">'+(iRegistered?"Cancelar registro":"Registrarme")+'</button>' : '')+
+          '</div>'+
         '</div>'+
         (e.notes? '<div class="settings-hint" style="margin:8px 0 0">'+escapeHtml(e.notes)+'</div>':'')+
         '<div class="tourn-top4" style="margin-top:8px">'+(e.registeredNames.length? "Anotados: "+e.registeredNames.map(escapeHtml).join(", ") : "Todavía nadie se anotó.")+'</div>'+
@@ -2087,6 +2096,19 @@
 
   window.__openUpcoming = function(){ ui.upcoming = { open:true, newDate:"", newName:"", newNotes:"", creating:false, error:"" }; render(); };
   window.__closeUpcoming = function(){ ui.upcoming.open = false; render(); };
+  // Convierte una próxima fecha en el formulario de fecha jugada, con los anotados como jugadores.
+  window.__loadResultsFromEvent = function(id){
+    var ev = (STATE.events||[]).find(function(e){ return e.id===id; });
+    if(!ev) return;
+    var fmt = ev.format || currentFormat;
+    var names = (ev.registeredNames||[]).slice().sort(function(a,b){ return a.localeCompare(b); });
+    var rows = names.length ? names.map(function(n){ return {player:n, deck:"", points:""}; }) : [{player:"",deck:"",points:""}];
+    var os = seasonsEnabled(fmt) ? openSeasonFor(STATE, fmt) : null;
+    ui.modalMode = "create"; ui.editingId = null; ui.formError = "";
+    ui.draft = { date:ev.date, name:ev.name||"", format:fmt, rows:rows, hasTop4:false, champion:"", subcampeon:"", top4a:"", top4b:"", season:(os||{}).id||"", seasonOrig:"" };
+    ui.upcoming.open = false;
+    ui.modalOpen = true; render();
+  };
   window.__updateUpcomingDraft = function(field, value){ ui.upcoming[field] = value; };
   window.__submitNewEvent = function(ev){
     ev.preventDefault();
@@ -2301,6 +2323,7 @@
     else if(action==="open-accounts") window.__openAccounts();
     else if(action==="backdrop-accounts" && e.target===el) window.__closeAccounts();
     else if(action==="open-upcoming") window.__openUpcoming();
+    else if(action==="load-results") window.__loadResultsFromEvent(el.getAttribute("data-id"));
     else if(action==="backdrop-upcoming" && e.target===el) window.__closeUpcoming();
     else if(action==="open-decklist-edit") window.__openDecklistEdit(el.getAttribute("data-tid"), el.getAttribute("data-name"));
     else if(action==="close-decklist-edit") window.__closeDecklistEdit();
