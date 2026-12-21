@@ -382,12 +382,14 @@
       t.standings.forEach(function(s){
         var key = (s.player||"").trim();
         if(!key) return;
-        if(!map.has(key)) map.set(key,{player:key,points:0,played:0,championships:0,top4:0,top8:0,wins:0});
+        if(!map.has(key)) map.set(key,{player:key,points:0,played:0,championships:0,finals:0,top4:0,top8:0,wins:0});
         var rec = map.get(key);
         var pts = Number(s.points)||0;
         pts += topBonus(t, key, championBonus, subcampeonBonus);
         rec.points += pts; rec.played += 1;
         if(champ && key===champ) rec.championships += 1;
+        // Finales jugadas: campeón o subcampeón de una fecha con Top (hubo final).
+        if(champ && sub && (key===champ || key===sub)) rec.finals += 1;
         if(dayWinner && dayWinner.player===key) rec.wins += 1;
         if(top4Set.has(key)) rec.top4 += 1;
         if(top8Set.has(key)) rec.top8 += 1;
@@ -624,6 +626,7 @@
       '</div>';
 
     var showTop8 = state.tournaments.some(function(t){ return topSizeOf(t)===8; });
+    var showFinals = currentFormat==="pauper" && !isLiga;
     var rows = table.map(function(r,i){
       var pos = i+1;
       return '<tr class="'+(pos===1?"rank-1":"")+'">'+
@@ -632,6 +635,7 @@
         '<td class="num">'+r.points+'</td>'+
         '<td class="num">'+r.played+'</td>'+
         '<td class="num">'+(r.championships? '<span class="crown">♛</span> '+r.championships : "0")+'</td>'+
+        (showFinals? '<td class="num">'+r.finals+'</td>' : '')+
         '<td class="num">'+r.top4+'</td>'+
         (showTop8? '<td class="num">'+r.top8+'</td>' : '')+
         '</tr>';
@@ -639,7 +643,7 @@
 
     var tableHtml = table.length ? (
       '<div class="table-wrap"><table><thead><tr>'+
-      '<th>#</th><th>Jugador</th><th>Puntos</th><th>Fechas</th><th>Campeonatos</th><th>Top 4</th>'+(showTop8?'<th>Top 8</th>':'')+
+      '<th>#</th><th>Jugador</th><th>Puntos</th><th>Fechas</th><th>Campeonatos</th>'+(showFinals?'<th>Finales</th>':'')+'<th>Top 4</th>'+(showTop8?'<th>Top 8</th>':'')+
       '</tr></thead><tbody>'+rows+'</tbody></table></div>'
     ) : '<div class="card empty-state">'+(isLiga? 'Todavía no hay partidas de la liga. Cargalas con "+ Nueva fecha" eligiendo el formato "Commander Liga".' : 'Todavía no hay fechas cargadas. Usá "+ Nueva fecha" para empezar.')+'</div>';
 
