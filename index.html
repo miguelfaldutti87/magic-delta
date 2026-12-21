@@ -348,6 +348,19 @@
     return [t.champion, t.subcampeon].concat(t.top4Extra||[]).filter(Boolean).map(function(s){return s.trim();});
   }
 
+  // Bono del Top para un jugador en una fecha. Cada ronda del Top ganada suma
+  // subcampeonBonus (por defecto 3). En Top 4: campeón = championBonus (semi + final),
+  // subcampeón = subcampeonBonus (semi). En Top 8 se juega una ronda más (cuartos),
+  // así que los 4 que la ganan (campeón, subcampeón, 3° y 4°) suman subcampeonBonus extra.
+  function topBonus(t, key, championBonus, subcampeonBonus){
+    var champ = (t.champion||"").trim(), sub = (t.subcampeon||"").trim();
+    var quarters = topSizeOf(t)===8 ? subcampeonBonus : 0;
+    if(champ && key===champ) return championBonus + quarters;
+    if(sub && key===sub) return subcampeonBonus + quarters;
+    if(quarters && top4Members(t).indexOf(key)>-1) return quarters;
+    return 0;
+  }
+
   function tieRanks(sortedByPoints){
     var rank = 0, prevPoints = null;
     return sortedByPoints.map(function(row,i){
@@ -372,8 +385,7 @@
         if(!map.has(key)) map.set(key,{player:key,points:0,played:0,championships:0,top4:0,top8:0,wins:0});
         var rec = map.get(key);
         var pts = Number(s.points)||0;
-        if(champ && key===champ) pts += championBonus;
-        if(sub && key===sub) pts += subcampeonBonus;
+        pts += topBonus(t, key, championBonus, subcampeonBonus);
         rec.points += pts; rec.played += 1;
         if(champ && key===champ) rec.championships += 1;
         if(dayWinner && dayWinner.player===key) rec.wins += 1;
@@ -834,8 +846,9 @@
       var top4Set = new Set(top4Members(t));
       var top8Set = new Set(top8Members(t));
       var basePts = Number(entry.points)||0, bonus = 0, role = "";
-      if(champ && key===champ){ bonus = championBonus; role = "champion"; championships++; }
-      else if(sub && key===sub){ bonus = subcampeonBonus; role = "subcampeon"; }
+      bonus = topBonus(t, key, championBonus, subcampeonBonus);
+      if(champ && key===champ){ role = "champion"; championships++; }
+      else if(sub && key===sub){ role = "subcampeon"; }
       else if(top4Set.has(key)) role = "top4";
       else if(top8Set.has(key)) role = "top8";
       if(top4Set.has(key)) top4++;
@@ -1047,7 +1060,7 @@
         '<div class="field"><label>Top 4 (4°)</label><input list="dl-draft-players" value="'+escapeHtml(d.top4b)+'" oninput="window.__updateMeta(\'top4b\',this.value)"></div>'+
       '</div>'+
       top8Fields+
-      '<div class="settings-hint">Elegí nombres de los jugadores cargados arriba. El campeón y el subcampeón suman el bono configurado en ⚙︎ además de sus puntos de torneo.</div>'
+      '<div class="settings-hint">Elegí nombres de los jugadores cargados arriba. Los que ganan rondas del Top suman el bono configurado en ⚙︎ además de sus puntos de torneo.</div>'
     ) : "";
     var winnerField = isDraftFormat ? (
       '<div class="form-grid" style="margin-top:2px">'+
@@ -1099,8 +1112,8 @@
     if(!ui.settingsOpen) return "";
     return '<div class="modal-backdrop" data-action="backdrop-settings">'+
       '<div class="modal" role="dialog" aria-modal="true" style="max-width:420px">'+
-      '<h3>Configurar bono de Top 4</h3>'+
-      '<div class="settings-hint">En la tabla general, el campeón y el subcampeón de cada fecha suman este bono además de sus puntos de torneo. No afecta la tabla de cada torneo individual.</div>'+
+      '<h3>Configurar bonos del Top</h3>'+
+      '<div class="settings-hint">En la tabla general, los jugadores que ganan rondas del Top suman bono además de sus puntos de torneo. El bono del subcampeón es lo que vale cada ronda ganada: en Top 4 el campeón suma el bono de campeón y el subcampeón el suyo. En Top 8 se juega una ronda más (cuartos), así que el campeón, el subcampeón, el 3° y el 4° suman además el bono de subcampeón. No afecta la tabla de cada torneo individual.</div>'+
       '<form onsubmit="return window.__submitSettings(event)">'+
       '<div class="form-grid">'+
         '<div class="field"><label>Bono campeón</label><input type="number" step="1" value="'+escapeHtml(ui.championBonusDraft)+'" oninput="window.__updateBonusDraft(\'championBonusDraft\',this.value)"></div>'+
