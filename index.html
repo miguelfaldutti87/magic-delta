@@ -288,7 +288,7 @@
   var ui = {
     booting:true, bootError:"",
     modalOpen:false, modalMode:"create", editingId:null,
-    draft:{ date:"", name:"", format:"pauper", rows:[{player:"",deck:"",points:""}], hasTop4:false, champion:"", subcampeon:"", top4a:"", top4b:"" },
+    draft:{ date:"", name:"", format:"pauper", rows:[{player:"",deck:"",points:""}], topSize:0, champion:"", subcampeon:"", top4a:"", top4b:"", top8:["","","",""] },
     settingsOpen:false, championBonusDraft:"", subcampeonBonusDraft:"", settingsError:"",
     formError:"", mazosFilter:"", toast:null, saving:false,
     photo:{ open:false, player:"", value:"" },
@@ -335,7 +335,16 @@
     return (state.playerPhotos[key]||"").trim();
   }
 
+  // top4Extra guarda en orden: 3°, 4° y, si la fecha tuvo Top 8, los puestos 5° a 8°.
+  function topSizeOf(t){
+    if(!t.champion) return 0;
+    return (t.top4Extra||[]).length>2 ? 8 : 4;
+  }
   function top4Members(t){
+    return [t.champion, t.subcampeon].concat((t.top4Extra||[]).slice(0,2)).filter(Boolean).map(function(s){return s.trim();});
+  }
+  function top8Members(t){
+    if(topSizeOf(t)!==8) return [];
     return [t.champion, t.subcampeon].concat(t.top4Extra||[]).filter(Boolean).map(function(s){return s.trim();});
   }
 
@@ -355,11 +364,12 @@
       var champ = (t.champion||"").trim();
       var sub = (t.subcampeon||"").trim();
       var top4Set = new Set(top4Members(t));
+      var top8Set = new Set(top8Members(t));
       var dayWinner = tournamentWinner(t);
       t.standings.forEach(function(s){
         var key = (s.player||"").trim();
         if(!key) return;
-        if(!map.has(key)) map.set(key,{player:key,points:0,played:0,championships:0,top4:0,wins:0});
+        if(!map.has(key)) map.set(key,{player:key,points:0,played:0,championships:0,top4:0,top8:0,wins:0});
         var rec = map.get(key);
         var pts = Number(s.points)||0;
         if(champ && key===champ) pts += championBonus;
@@ -368,11 +378,12 @@
         if(champ && key===champ) rec.championships += 1;
         if(dayWinner && dayWinner.player===key) rec.wins += 1;
         if(top4Set.has(key)) rec.top4 += 1;
+        if(top8Set.has(key)) rec.top8 += 1;
       });
     });
-    // Desempate: más puntos, luego más fechas ganadas, luego campeonatos, luego Top 4.
+    // Desempate: más puntos, luego más fechas ganadas, luego campeonatos, luego Top 4, luego Top 8.
     return Array.from(map.values()).sort(function(a,b){
-      return b.points-a.points || b.wins-a.wins || b.championships-a.championships || b.top4-a.top4 || a.player.localeCompare(b.player);
+      return b.points-a.points || b.wins-a.wins || b.championships-a.championships || b.top4-a.top4 || b.top8-a.top8 || a.player.localeCompare(b.player);
     });
   }
 
@@ -600,6 +611,7 @@
       deckTile+
       '</div>';
 
+    var showTop8 = state.tournaments.some(function(t){ return topSizeOf(t)===8; });
     var rows = table.map(function(r,i){
       var pos = i+1;
       return '<tr class="'+(pos===1?"rank-1":"")+'">'+
@@ -609,12 +621,13 @@
         '<td class="num">'+r.played+'</td>'+
         '<td class="num">'+(r.championships? '<span class="crown">♛</span> '+r.championships : "0")+'</td>'+
         '<td class="num">'+r.top4+'</td>'+
+        (showTop8? '<td class="num">'+r.top8+'</td>' : '')+
         '</tr>';
     }).join("");
 
     var tableHtml = table.length ? (
       '<div class="table-wrap"><table><thead><tr>'+
-      '<th>#</th><th>Jugador</th><th>Puntos</th><th>Fechas</th><th>Campeonatos</th><th>Top 4</th>'+
+      '<th>#</th><th>Jugador</th><th>Puntos</th><th>Fechas</th><th>Campeonatos</th><th>Top 4</th>'+(showTop8?'<th>Top 8</th>':'')+
       '</tr></thead><tbody>'+rows+'</tbody></table></div>'
     ) : '<div class="card empty-state">'+(isLiga? 'Todavía no hay partidas de la liga. Cargalas con "+ Nueva fecha" eligiendo el formato "Commander Liga".' : 'Todavía no hay fechas cargadas. Usá "+ Nueva fecha" para empezar.')+'</div>';
 
@@ -630,7 +643,8 @@
 
   function tournamentCard(state, t){
     var champEntry = t.champion ? t.standings.find(function(s){return (s.player||"").trim()===t.champion.trim();}) : null;
-    var top4 = top4Members(t);
+    var topSize = topSizeOf(t);
+    var top4 = topSize===8 ? top8Members(t) : top4Members(t);
     var adminBtns = writable ? (
       '<div class="tourn-admin">'+
       '<button class="btn btn-ghost btn-sm" data-action="edit-tournament" data-id="'+escapeHtml(t.id)+'" title="Editar">✎</button>'+
@@ -641,7 +655,7 @@
       '<div class="tourn-date">'+fmtDate(t.date)+(t.example?' <span class="example-flag">· ejemplo</span>':'')+'</div>'+
       '<div class="tourn-name">'+escapeHtml(t.name||"Fecha")+'</div>'+
       (t.champion? '<div class="tourn-champ"><span class="crown">♛</span> '+escapeHtml(t.champion)+(champEntry&&champEntry.deck? ' — '+escapeHtml(champEntry.deck):'')+'</div>':'')+
-      (top4.length? '<div class="tourn-top4">Top 4: '+top4.map(escapeHtml).join(", ")+'</div>':'')+
+      (top4.length? '<div class="tourn-top4">Top '+(topSize===8?8:4)+': '+top4.map(escapeHtml).join(", ")+'</div>':'')+
       '</a>';
   }
 
@@ -755,7 +769,7 @@
       var badge = "";
       if(champ && key===champ) badge = ' <span class="crown" title="Campeón del día">♛</span> <span class="pill" style="margin-left:2px">Campeón</span>';
       else if(sub && key===sub) badge = ' <span class="pill" style="margin-left:6px">Subcampeón</span>';
-      else if(extra.indexOf(key)>-1) badge = ' <span class="pill" style="margin-left:6px">Top 4</span>';
+      else if(extra.indexOf(key)>-1) badge = ' <span class="pill" style="margin-left:6px">Top '+(extra.indexOf(key)<2?4:8)+'</span>';
       return '<tr class="'+((champ&&key===champ)?"rank-1":"")+'">'+
         '<td><span class="pos-badge '+((champ&&key===champ)?"pos-1":(pos<=4?"pos-2":""))+'">'+pos+'</span></td>'+
         '<td><a href="'+fmtPath("jugador/"+encodeURIComponent(key))+'">'+escapeHtml(s.player)+'</a>'+badge+'</td>'+
@@ -811,18 +825,22 @@
     var key = (name||"").trim();
     var championBonus = (state.config && typeof state.config.championBonus==="number") ? state.config.championBonus : 6;
     var subcampeonBonus = (state.config && typeof state.config.subcampeonBonus==="number") ? state.config.subcampeonBonus : 3;
-    var rows = [], totalPoints = 0, championships = 0, top4 = 0;
+    var rows = [], totalPoints = 0, championships = 0, top4 = 0, top8 = 0, top8Played = 0;
     var deckMap = new Map();
     state.tournaments.forEach(function(t){
       var entry = t.standings.find(function(s){ return (s.player||"").trim()===key; });
       if(!entry) return;
       var champ = (t.champion||"").trim(), sub = (t.subcampeon||"").trim();
       var top4Set = new Set(top4Members(t));
+      var top8Set = new Set(top8Members(t));
       var basePts = Number(entry.points)||0, bonus = 0, role = "";
       if(champ && key===champ){ bonus = championBonus; role = "champion"; championships++; }
       else if(sub && key===sub){ bonus = subcampeonBonus; role = "subcampeon"; }
       else if(top4Set.has(key)) role = "top4";
+      else if(top8Set.has(key)) role = "top8";
       if(top4Set.has(key)) top4++;
+      if(top8Set.has(key)) top8++;
+      if(topSizeOf(t)===8) top8Played++;
       totalPoints += basePts+bonus;
       var sortedStandings = t.standings.slice().sort(function(a,b){ return (Number(b.points)||0)-(Number(a.points)||0); });
       var ranks = tieRanks(sortedStandings.map(function(s){return {points:Number(s.points)||0};}));
@@ -834,7 +852,7 @@
     rows.sort(function(a,b){ return a.date<b.date?1:-1; });
     var deckUsage = Array.from(deckMap.entries()).map(function(e){ return {deck:e[0], count:e[1]}; })
       .sort(function(a,b){ return b.count-a.count || a.deck.localeCompare(b.deck); });
-    return { player:key, totalPoints:totalPoints, played:rows.length, championships:championships, top4:top4, rows:rows, deckUsage:deckUsage };
+    return { player:key, totalPoints:totalPoints, played:rows.length, championships:championships, top4:top4, top8:top8, top8Played:top8Played, rows:rows, deckUsage:deckUsage };
   }
 
   function renderJugadorDetail(state, name){
@@ -859,6 +877,7 @@
       '<div class="stat-tile"><div class="stat-label">Puntos totales</div><div class="stat-value">'+d.totalPoints+'</div><div class="stat-sub">con bonos incluidos</div></div>'+
       '<div class="stat-tile"><div class="stat-label">Campeonatos</div><div class="stat-value">'+d.championships+'</div><div class="stat-sub">'+(d.championships? 'de '+d.played+' fechas':'todavía ninguno')+'</div></div>'+
       '<div class="stat-tile"><div class="stat-label">Top 4</div><div class="stat-value">'+d.top4+'</div><div class="stat-sub">de '+d.played+' fechas jugadas</div></div>'+
+      (d.top8Played? '<div class="stat-tile"><div class="stat-label">Top 8</div><div class="stat-value">'+d.top8+'</div><div class="stat-sub">de '+d.top8Played+' fecha'+(d.top8Played===1?"":"s")+' con Top 8</div></div>' : '')+
       '</div>';
 
     var rows = d.rows.map(function(r){
@@ -866,6 +885,7 @@
       if(r.role==="champion") badge = ' <span class="crown" title="Campeón">♛</span>';
       else if(r.role==="subcampeon") badge = ' <span class="pill" style="margin-left:4px">Subcampeón</span>';
       else if(r.role==="top4") badge = ' <span class="pill" style="margin-left:4px">Top 4</span>';
+      else if(r.role==="top8") badge = ' <span class="pill" style="margin-left:4px">Top 8</span>';
       return '<tr class="'+(r.role==="champion"?"rank-1":"")+'">'+
         '<td><span class="pos-badge '+(r.role==="champion"?"pos-1":(r.pos&&r.pos<=4?"pos-2":""))+'">'+(r.pos||"—")+'</span></td>'+
         '<td><a href="'+fmtPath("torneo/"+encodeURIComponent(r.id))+'">'+escapeHtml(r.name)+'</a>'+badge+'</td>'+
@@ -1012,13 +1032,21 @@
     }).join("");
 
     var isDraftFormat = d.format==="draft";
-    var top4Fields = d.hasTop4 ? (
+    var top8Fields = d.topSize===8 ? (
+      '<div class="form-grid" style="margin-top:2px">'+
+        [0,1,2,3].map(function(i){
+          return '<div class="field"><label>Top 8 ('+(i+5)+'°)</label><input list="dl-draft-players" value="'+escapeHtml(d.top8[i])+'" oninput="window.__updateTop8('+i+',this.value)"></div>';
+        }).join("")+
+      '</div>'
+    ) : "";
+    var top4Fields = d.topSize ? (
       '<div class="form-grid" style="margin-top:2px">'+
         '<div class="field"><label>Campeón</label><input list="dl-draft-players" value="'+escapeHtml(d.champion)+'" oninput="window.__updateMeta(\'champion\',this.value)"></div>'+
         '<div class="field"><label>Subcampeón</label><input list="dl-draft-players" value="'+escapeHtml(d.subcampeon)+'" oninput="window.__updateMeta(\'subcampeon\',this.value)"></div>'+
         '<div class="field"><label>Top 4 (3°)</label><input list="dl-draft-players" value="'+escapeHtml(d.top4a)+'" oninput="window.__updateMeta(\'top4a\',this.value)"></div>'+
         '<div class="field"><label>Top 4 (4°)</label><input list="dl-draft-players" value="'+escapeHtml(d.top4b)+'" oninput="window.__updateMeta(\'top4b\',this.value)"></div>'+
       '</div>'+
+      top8Fields+
       '<div class="settings-hint">Elegí nombres de los jugadores cargados arriba. El campeón y el subcampeón suman el bono configurado en ⚙︎ además de sus puntos de torneo.</div>'
     ) : "";
     var winnerField = isDraftFormat ? (
@@ -1050,7 +1078,9 @@
       '<div id="rows-container">'+rowsHtml+'</div>'+
       '<button type="button" class="btn btn-sm" style="margin-top:6px" onclick="window.__addRow()">+ Agregar jugador</button>'+
       (isDraftFormat ? winnerField : (
-        '<div class="field" style="flex-direction:row;align-items:center;gap:8px;margin-top:16px"><input type="checkbox" id="has-top4" '+(d.hasTop4?"checked":"")+' onchange="window.__toggleTop4(this.checked)"><label for="has-top4" style="font-size:13.5px;color:var(--text)">Esta fecha tuvo Top 4</label></div>'+
+        '<div class="field" style="flex-direction:row;align-items:center;gap:8px;margin-top:16px"><label for="top-size" style="font-size:13.5px;color:var(--text)">Esta fecha tuvo</label><select id="top-size" class="select-filter" onchange="window.__setTopSize(this.value)">'+
+          [[0,"Sin Top"],[4,"Top 4"],[8,"Top 8"]].map(function(o){ return '<option value="'+o[0]+'" '+(d.topSize===o[0]?"selected":"")+'>'+o[1]+'</option>'; }).join("")+
+        '</select></div>'+
         top4Fields
       ))+
       (ui.formError? '<div class="field-error">'+escapeHtml(ui.formError)+'</div>':'')+
@@ -1716,7 +1746,7 @@
     var fmt0 = (currentView==="liga"?LIGA_SLUG:currentFormat);
     var os = seasonsEnabled(fmt0) ? openSeasonFor(STATE, fmt0) : null;
     var selS = seasonsEnabled(fmt0) ? seasonsFor(STATE, fmt0).find(function(s){ return s.id===ui.seasonSel && !s.completed; }) : null;
-    ui.draft = { date:"", name:"", format:fmt0, rows:[{player:"",deck:"",points:""}], hasTop4:false, champion:"", subcampeon:"", top4a:"", top4b:"", season:(selS||os||{}).id||"", seasonOrig:"" };
+    ui.draft = { date:"", name:"", format:fmt0, rows:[{player:"",deck:"",points:""}], topSize:0, champion:"", subcampeon:"", top4a:"", top4b:"", top8:["","","",""], season:(selS||os||{}).id||"", seasonOrig:"" };
     ui.modalOpen = true; render();
   };
   window.__openEditForm = function(id){
@@ -1727,8 +1757,9 @@
     ui.draft = {
       date: t.date, name: t.name||"", format: t.format||currentFormat,
       rows: t.standings.map(function(s){ return {player:s.player||"",deck:s.deck||"",points: (s.points==null?"":s.points)}; }),
-      hasTop4: !!t.champion, champion: t.champion||"", subcampeon: t.subcampeon||"",
+      topSize: topSizeOf(t), champion: t.champion||"", subcampeon: t.subcampeon||"",
       top4a: extra[0]||"", top4b: extra[1]||"",
+      top8: [extra[2]||"", extra[3]||"", extra[4]||"", extra[5]||""],
       season: t.seasonId||"", seasonOrig: t.seasonId||""
     };
     ui.modalOpen = true; render();
@@ -1749,7 +1780,8 @@
       render();
     }
   };
-  window.__toggleTop4 = function(checked){ ui.draft.hasTop4 = checked; render(); };
+  window.__setTopSize = function(v){ ui.draft.topSize = Number(v)||0; render(); };
+  window.__updateTop8 = function(i, value){ ui.draft.top8[i] = value; };
 
   window.__submitForm = function(ev){
     ev.preventDefault();
@@ -1764,7 +1796,7 @@
     if(d.format==="draft"){
       champion = (d.champion||"").trim();
       if(!champion || rowNames.indexOf(champion.toLowerCase())===-1){ ui.formError="El ganador tiene que ser uno de los jugadores cargados arriba."; render(); return false; }
-    } else if(d.hasTop4){
+    } else if(d.topSize){
       champion = (d.champion||"").trim();
       subcampeon = (d.subcampeon||"").trim();
       if(!champion || rowNames.indexOf(champion.toLowerCase())===-1){ ui.formError="El campeón tiene que ser uno de los jugadores cargados arriba."; render(); return false; }
@@ -1774,6 +1806,11 @@
         var t = (v||"").trim();
         if(t) top4Extra.push(t);
       });
+      if(d.topSize===8){
+        var top8Names = (d.top8||[]).map(function(v){ return (v||"").trim(); }).filter(Boolean);
+        if(top8Names.length && top4Extra.length<2){ ui.formError="Completá el 3° y el 4° antes de cargar del 5° al 8°."; render(); return false; }
+        top4Extra = top4Extra.concat(top8Names);
+      }
     }
     var seasonId = seasonsEnabled(d.format) ? (d.season||"") : "";
     if(seasonId && seasonId!==d.seasonOrig){
@@ -2105,7 +2142,7 @@
     var rows = names.length ? names.map(function(n){ return {player:n, deck:"", points:""}; }) : [{player:"",deck:"",points:""}];
     var os = seasonsEnabled(fmt) ? openSeasonFor(STATE, fmt) : null;
     ui.modalMode = "create"; ui.editingId = null; ui.formError = "";
-    ui.draft = { date:ev.date, name:ev.name||"", format:fmt, rows:rows, hasTop4:false, champion:"", subcampeon:"", top4a:"", top4b:"", season:(os||{}).id||"", seasonOrig:"" };
+    ui.draft = { date:ev.date, name:ev.name||"", format:fmt, rows:rows, topSize:0, champion:"", subcampeon:"", top4a:"", top4b:"", top8:["","","",""], season:(os||{}).id||"", seasonOrig:"" };
     ui.upcoming.open = false;
     ui.modalOpen = true; render();
   };
